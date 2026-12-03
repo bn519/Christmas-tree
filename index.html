@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Merry Christmas</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+    }
+    #screen {
+      margin: 0;
+      padding: 8px;
+      box-sizing: border-box;
+      width: 100vw;
+      height: 100vh;
+      color: #ccc;
+      font-family: "DejaVu Sans Mono", Menlo, Consolas, "Courier New", monospace;
+      font-size: 14px;
+      line-height: 1.15;
+      white-space: pre;
+      overflow: hidden;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #8f8;
+      font-family: Menlo, Consolas, monospace;
+      font-size: 16px;
+    }
+    #measure {
+      position: absolute;
+      visibility: hidden;
+      white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <pre id="screen"></pre>
+  <div id="loading">Decorating the tree&hellip;</div>
+  <span id="measure"></span>
+
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+  <script>
+    const screen = document.getElementById("screen");
+    const loading = document.getElementById("loading");
+    const measure = document.getElementById("measure");
+
+    // xterm 256-colour palette -> CSS colour
+    function xterm256(n) {
+      const base = [
+        "#000000", "#800000", "#008000", "#808000", "#000080", "#800080", "#008080", "#c0c0c0",
+        "#808080", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff", "#00ffff", "#ffffff",
+      ];
+      if (n < 16) return base[n];
+      if (n < 232) {
+        n -= 16;
+        const lv = [0, 95, 135, 175, 215, 255];
+        return `rgb(${lv[Math.floor(n / 36)]},${lv[Math.floor(n / 6) % 6]},${lv[n % 6]})`;
+      }
+      const g = 8 + (n - 232) * 10;
+      return `rgb(${g},${g},${g})`;
+    }
+    const PALETTE = Array.from({ length: 256 }, (_, i) => xterm256(i));
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // Convert the ANSI frame produced by tree3d.render() into coloured HTML.
+    function ansiToHtml(frame) {
+      frame = frame.replace(/\x1b\[(H|2J|\?25[lh])/g, "");
+      const parts = frame.split(/\x1b\[([0-9;]*)m/);
+      let html = "";
+      let open = false;
+      for (let i = 0; i < parts.length; i++) {
+        if (i % 2 === 0) {
+          html += escapeHtml(parts[i]);
+        } else {
+          if (open) { html += "</span>"; open = false; }
+          const m = /^38;5;(\d+)$/.exec(parts[i]);
+          if (m) {
+            html += `<span style="color:${PALETTE[+m[1]]}">`;
+            open = true;
+          }
+        }
+      }
+      if (open) html += "</span>";
+      return html;
+    }
+
+    function gridSize() {
+      measure.style.font = getComputedStyle(screen).font;
+      measure.textContent = "M".repeat(100);
+      const cw = measure.getBoundingClientRect().width / 100;
+      const lh = parseFloat(getComputedStyle(screen).lineHeight);
+      const cols = Math.floor((window.innerWidth - 16) / cw);
+      const rows = Math.floor((window.innerHeight - 16) / lh);
+      // Same clamping as tree3d.main()
+      return [Math.max(20, cols - 1), Math.max(12, rows - 1)];
+    }
+
+    async function main() {
+      const pyodide = await loadPyodide();
+      const src = await (await fetch("tree3d.py", { cache: "no-cache" })).text();
+      pyodide.FS.writeFile("tree3d.py", src);
+      pyodide.runPython(`
+import sys
+sys.path.insert(0, ".")
+import tree3d
+_scene = tree3d.build_scene()
+_snow = []
+
+def frame(t, dt, cols, rows):
+    tree3d.update_snow(_snow, dt, cols, rows)
+    return tree3d.render(_scene, t, cols, rows, _snow)
+`);
+      const frame = pyodide.globals.get("frame");
+      const fps = pyodide.runPython("tree3d.FPS");
+      loading.remove();
+
+      const start = performance.now();
+      let last = start;
+      function tick(now) {
+        if (now - last >= 1000 / fps || now === start) {
+          const dt = (now - last) / 1000;
+          last = now;
+          const [cols, rows] = gridSize();
+          screen.innerHTML = ansiToHtml(frame((now - start) / 1000, dt, cols, rows));
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    main().catch((err) => {
+      loading.textContent = "Failed to load: " + err;
+      console.error(err);
+    });
+  </script>
+</body>
+</html>
