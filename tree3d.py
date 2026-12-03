@@ -21,6 +21,7 @@ STAR_ART = [
     "  ▀█████▀  ",
     " ▄█▀▀ ▀▀█▄ ",
 ]
+STAR_DROP = 2  # rows to lower the star so it sits on the tree tip
 # Short twinkle lines around the star: (dx, dy, char), alternating each flicker.
 STAR_RAYS = [
     [(0, -3, "|"), (-7, -1, "-"), (-6, -1, "-"), (6, -1, "-"), (7, -1, "-")],
@@ -295,6 +296,7 @@ def render(scene, t, cols, rows, snow):
         plot(col + 1, row, zo, "▌", body)
 
     scol, srow, _ = project(0.0, 1.07, 0.0)
+    srow += STAR_DROP
     flick = int(t * 4) % 2
     core, mid, edge = (WHITE, GOLD_HOT, 226) if flick else (GOLD_HOT, 226, GOLD)
     for dy, line in enumerate(STAR_ART, start=-2):
